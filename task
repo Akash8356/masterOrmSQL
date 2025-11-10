@@ -1,0 +1,255 @@
+✅ Part 1 — Django ORM Practice (20 Questions)
+Beginner (Basic Filtering / Selecting)
+from django.db.models import OuterRef,Subquery,Q,Exists
+
+ORM-Q1: Get all users belonging to a specific organization name "Google".   
+ANs:        all_users_for_google = Users.objects.filter(organizations_fk__organization="Google")
+
+ORM-Q2: Get all active users (is_active=True).
+ANs:        all_active_users = Users.objects.filter(is_active=True)
+
+ORM-Q3: Get all projects ordered by created_at descending.
+Ans:    all_projects = Projects.objects.all().order_by("-created_at")
+
+ORM-Q4: Count how many events each project has (group by project).
+ANS:    event_by_project = Projects.objects.all().annotate(no_of_events=Count("events"))
+
+ORM-Q5: Retrieve the latest event for any given user by user_name.
+ANs: latest_events = Events.objects.filter(user_fk__user_name = "jameswhite").order_by("-occurred_at").first() 
+
+Intermediate (select_related / prefetch / annotate)
+
+ORM-Q6: Fetch events with their user AND project in one optimized query using select_related.
+Ans:    event_with_users = Events.objects.all().select_related('user_fk','project_fk')
+
+ORM-Q7: Find users that have no events (LEFT JOIN + IS NULL equivalent).
+ANs:    users_without_events= Users.objects.exclude(user_id__in =Subquery(Events.objects.all().values('user_fk_id'))) 
+
+ORM-Q8: From the projects table, get projects that have feature flags.
+ans :   project_with_flag = Projects.objects.filter(project_id__in=Subquery(FeatureFlag.objects.all().values('project_fk_id')))
+
+ORM-Q9: For each user, get how many roles they have (using Count() + annotate()).
+Ans : user_role_count = Users.objects.all().annotate(role_count= Count('userrole'))
+
+ORM-Q10: Get all events where event_type is either "click" OR "view" (use Q()).
+Ans:    click_or_view_events =  Events.objects.filter(Q(event_type__iexact="click")|Q(event_type__iexact="view"))
+
+Advanced (Subqueries / Exists / Aggregations)
+
+ORM-Q11: Get all organizations where at least one user has triggered an event.
+Ans     organizations_with_events = Organizations.objects.annotate(has_event = Exists(Events.objects.filter(user_fk__organizations_fk=OuterRef('pk')))).filter(has_event=True)
+
+ORM-Q12: List users with their last event timestamp (use Subquery + OuterRef).
+Ans:
+>>> from django.db.models import Subquery,OuterRef
+>>> user_latest_event_sub = Events.objects.filter(user_fk = OuterRef('pk')).order_by('-occurred_at').values('occurred_at')[:1]
+>>> user_latest_event = Users.objects.annotate(last_time = Subquery(user_latest_event_sub))                                    
+>>> print(user_latest_event)
+ORM-Q13: Get all users who belong to organizations that have more than 10 users.
+user_with_organizations = Users.objects.select_related('organizations_fk').annotate(user_count=Count('user_id')).filter(user_count__gt=10)
+
+ORM-Q14: Get all projects with total event count and total feature flag count in one query.
+Ans : 
+>>> from django.db.models import Count
+>>> projects_with_count = Projects.objects.annotate(
+...     total_events =  Count('events',distinct=True),
+...     total_feature_flag = Count('featureflag',distinct=True))
+>>> for data in projects_with_count:
+...     print(data)
+
+ORM-Q15: Get feature flags where the rollout percentage ≥ 50 inside JSON field (conditions__rollout__gte).
+ANs     FeatureFlag.objects.filter(conditions__rollout__gte=50)
+
+Expert (Query Optimization / Performance)
+
+ORM-Q16: Get the top 10 most active users by event count sorted descending.
+>>> from django.db.models import Count
+>>> top_10_most_active_users = Users.objects.filter(is_active=True).annotate(
+... event_count = Count('events'))
+>>> top_10_most_active_users = top_10_most_active_users.order_by('-event_count')[:10]
+>>> print(top_10_most_active_users)
+
+ORM-Q17: Prefetch only the permissions of users through roles efficiently (avoid N+1).
+>>> permissions_of_users = Users.objects.prefetch_related(
+...     Prefetch(
+...             'userrole_set__role_id__rolepermission_set__permission',  
+...             to_attr ='permission_list'))
+>>> print(permissions_of_users)
+
+ORM-Q18: Detect N+1 problem when listing Users → Roles → Permissions and fix it.
+now we have to fetch the permissions of users
+users = Users.objects.all()
+>>> for user in users:
+...     user_role = UserRole.objects.filter(user_id_id = user.user_id)
+...     for us_role in user_role:
+...             role = us_role.role_id
+...             role_permissions = RolePermission.objects.filter(role = role)
+...             for rp in role_permissions:
+...                     print(rp.permission.codename)
+
+fix of this is 
+>>> permissions_of_users = Users.objects.prefetch_related(
+...     Prefetch(
+...             'userrole_set__role_id__rolepermission_set__permission',  
+...             to_attr ='permission_list'))
+>>> print(permissions_of_users)
+
+
+ORM-Q19: Fetch only the latest event per project efficiently (window function or subquery).
+>>> latest_event = Events.objects.filter(project_fk = OuterRef('pk')).order_by('-occurred_at').values('occurred_at')[:1]      
+>>> projects = Projects.objects.annotate(latest_event_time = Subquery(latest_event))
+
+ORM-Q20: Write a query that returns events in chunks of 500 (pagination via offset & limit).
+>>> chunk_size = 500
+>>> offset = 0
+>>> paginated_events  = Events.objects.all()[offset:chunk_size+offset]
+>>> print(paginated_events)
+
+
+✅ Part 2 — PostgreSQL SQL Queries (20 Questions)
+Beginner
+
+SQL-Q1: Select all users from a given organization id.
+
+select *
+from users
+where organizations_fk_id = '607c366b-fb0d-4bd7-b52b-f6d6310705fd';
+
+SQL-Q2: Count how many users exist per organization.    
+
+select o.organization ,count(u.user_id) as total_user
+from organizations o
+left join users u on u.organizations_fk_id =o.id 
+group by o.organization;
+
+SQL-Q3: List all projects created in the last 24 hours.
+select * from projects p where p.created_at >=  EXTRACT(EPOCH from NOW())-86400
+
+SQL-Q4: Retrieve all feature flags that are currently enabled.
+select *
+from "FetureFlag" f
+where f.enabled = true
+
+SQL-Q5: Get all events where event_type = 'click'.
+select * 
+from events e 
+where e.event_type ='click'
+
+Intermediate
+
+SQL-Q6: Join events → users → organization and show event with org and username.
+
+
+select 
+e.event_type ,
+e.occurred_at,
+o.organization ,
+u.user_name 
+from events e 
+left join  users u on e.user_fk_id  = u.user_id
+left join  organizations o on o.id = u.organizations_fk_id 
+
+
+SQL-Q7: Find all users with no roles assigned (use LEFT JOIN + WHERE role IS NULL).
+select 
+u.user_name ,
+ur.role_id_id ,
+from users u 
+left join user_role ur on ur.user_id_id = u.user_id 
+where  ur.role_id_id is null
+
+SQL-Q8: Count how many feature flags exist per project.
+select 
+p.project_name,
+count(f.project_fk_id ) as featur_flag_count
+from "FetureFlag" f
+left join projects p on f.project_fk_id = p.project_id 
+group  by p.project_name
+
+SQL-Q9: Find top 5 projects with most events.
+
+select 
+p.project_name ,
+count(e.id) as event_count
+from events e 
+left join projects p on p.project_id = e.project_fk_id 
+group by p.project_name 
+order by event_count desc 
+limit 5 offset 0 ;
+
+SQL-Q10: Find users who triggered 'view' events more than 20 times.
+    SELECT 
+    u.user_name,
+    COUNT(e.id) AS view_event_count
+FROM events e
+JOIN users u ON e.user_fk_id = u.user_id
+WHERE e.event_type = 'view'
+GROUP BY u.user_name
+HAVING COUNT(e.id) > 20;
+
+Advanced
+
+SQL-Q11: Get each user’s last event timestamp using DISTINCT ON or window function.
+select distinct on (e.user_fk_id)
+e.id,
+u.user_id,
+u.user_id,
+e.occurred_at as last_event_time
+from events e 
+left join users u on e.user_fk_id = u.user_id 
+order by e.user_fk_id, e.occurred_at desc
+
+SQL-Q12: Get organizations where no projects exist.
+
+select *
+from organizations o 
+where not exists(
+select 1
+from events e 
+left join users u on e.user_fk_id = u.user_id 
+where u.organizations_fk_id = o.id 
+)
+
+SQL-Q13: Get the most common event_type per project (mode per category).
+SELECT e.project_fk_id, e.event_type, COUNT(*) AS event_count
+FROM events e
+GROUP BY e.project_fk_id, e.event_type
+HAVING COUNT(*) = (
+    SELECT MAX(cnt)
+    FROM (
+        SELECT COUNT(*) AS cnt
+        FROM events e2
+        WHERE e2.project_fk_id = e.project_fk_id
+        GROUP BY e2.event_type
+    ) AS x
+);
+
+SQL-Q14: Query event properties and pivot / group them (GROUP BY event_id, key).
+
+select 
+ep.event_fk_id as event_id,
+ep.key,
+count(*) as event_count
+from event_properties ep 
+group by event_id,ep.key
+order by event_id,ep.key
+
+SQL-Q15: Query all events where the event has a property key = 'browser' and value = 'Chrome'.
+select 
+*
+from events e 
+left join event_properties ep on ep.event_fk_id = e.id 
+where ep.key = 'browser' and ep.value = 'Chrome'
+
+
+Expert (Index, Optimization, JSON, Window Functions)
+
+SQL-Q16: Use EXPLAIN ANALYZE to measure query time for Q9 (top event projects).
+
+SQL-Q17: Create a GIN index on FeatureFlag.conditions JSON field.
+
+SQL-Q18: Extract rollout percentage from JSON and filter by >= 50.
+
+SQL-Q19: Rank users by total events using RANK() OVER().
+
+SQL-Q20: Write a query to chunk event queries using LIMIT/OFFSET.
